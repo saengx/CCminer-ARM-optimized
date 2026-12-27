@@ -1,4 +1,3 @@
-@@ -0,0 +1,558 @@
 /*
  * Multi-nonce VerusHash 2.2 / 2.3 scanner, see verus_multi.h.
  *
