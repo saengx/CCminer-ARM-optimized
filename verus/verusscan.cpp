@@ -3,7 +3,7 @@
 * Solver taken from nheqminer, by djeZo (and NiceHash)
 * tpruvot - 2017 (GPL v3)
 */
-//#include <stdio.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -12,22 +12,17 @@
 #define VERUS_KEY_SIZE128 552
 #include <stdexcept>
 #include <vector>
-
 #include "verus_clhash.h"
 #include "verus_multi.h"
 #include "uint256.h"
 //#include "hash.h"
 #include <miner.h>
 //#include "primitives/block.h"
-
-#include "SSE2NEON.h"
-extern "C" 
-{
+//extern "C"
+//{
 //#include "haraka.h"
-#include "haraka_portable.h"
-#include "haraka.h"
-}
 
+//}
 enum
 {
 	// primary actions
@@ -64,12 +59,7 @@ static int multi_in_flight()
 		else
 		{
 			const long l2 = sysconf(_SC_LEVEL2_CACHE_SIZE);
-#ifdef __aarch64__
-			// sysconf often reports no cache size on ARM, where L2 is small and shared
-			n = l2 > 0 ? (int)(l2 / (2 * 9152)) : 8;
-#else
 			n = l2 > 0 ? (int)(l2 / (2 * 9152)) : 16;
-#endif
 			n = n < 8 ? 8 : (n > 24 ? 24 : n);
 		}
 		if ((off && atoi(off) == 0) || n < 1 || n > VERUS_MULTI_MAX_IN_FLIGHT)
@@ -98,7 +88,7 @@ static VerusMulti *thread_multi()
 #define htobe32(x) swab32(x)
 #endif
 
-void GenNewCLKey(unsigned char *seedBytes32, __m128i *keyback)
+extern "C" inline void GenNewCLKey(unsigned char *seedBytes32, u128 *keyback)
 {
 	// generate a new key by chain hashing with Haraka256 from the last curbuf
 	int n256blks = VERUS_KEY_SIZE >> 5;  //8832 >> 5
@@ -107,7 +97,7 @@ void GenNewCLKey(unsigned char *seedBytes32, __m128i *keyback)
 	unsigned char *psrc = seedBytes32;
 	for (int i = 0; i < n256blks; i++)
 	{
-		haraka256_port(pkey, psrc);
+		haraka256(pkey, psrc);
 
 		psrc = pkey;
 		pkey += 32;
@@ -115,13 +105,13 @@ void GenNewCLKey(unsigned char *seedBytes32, __m128i *keyback)
 	if (nbytesExtra)
 	{
 		unsigned char buf[32];
-		haraka256_port(buf, psrc);
+		haraka256(buf, psrc);
 		memcpy(pkey, buf, nbytesExtra);
 	}
 }
 
-extern "C" inline void FixKey(uint32_t *fixrand, uint32_t *fixrandex, __m128i *keyback,
-	__m128i * g_prand, __m128i *g_prandex)
+extern "C" inline void FixKey(uint32_t *fixrand, uint32_t *fixrandex, u128 *keyback,
+	u128 * g_prand, u128 *g_prandex)
 {
 
 	for (int i = 31; i > -1; i--)
@@ -133,11 +123,11 @@ extern "C" inline void FixKey(uint32_t *fixrand, uint32_t *fixrandex, __m128i *k
 }
 
 
-extern "C" void VerusHashHalf(void *result2, unsigned char *data, size_t len)
+ extern "C" inline void VerusHashHalf(void *result2, unsigned char *data, int len)
 {
-	alignas(16) unsigned char buf1[64] = { 0 }, buf2[64];
+	alignas(32) unsigned char buf1[64] = { 0 }, buf2[64];
 	unsigned char *curBuf = buf1, *result = buf2;
-	size_t curPos = 0;
+	int curPos = 0;
 	//unsigned char result[64];
 	curBuf = buf1;
 	result = buf2;
@@ -146,7 +136,7 @@ extern "C" void VerusHashHalf(void *result2, unsigned char *data, size_t len)
 
 	unsigned char *tmp;
 
-	load_constants_port();
+	load_constants();
 
 	// digest up to 32 bytes at a time
 	for (int pos = 0; pos < len; )
@@ -156,7 +146,7 @@ extern "C" void VerusHashHalf(void *result2, unsigned char *data, size_t len)
 		if (len - pos >= room)
 		{
 			memcpy(curBuf + 32 + curPos, data + pos, room);
-			haraka512_port(result, curBuf);
+			haraka512(result, curBuf);
 			tmp = curBuf;
 			curBuf = result;
 			result = tmp;
@@ -173,62 +163,54 @@ extern "C" void VerusHashHalf(void *result2, unsigned char *data, size_t len)
 
 	memcpy(curBuf + 47, curBuf, 16);
 	memcpy(curBuf + 63, curBuf, 1);
-	//	FillExtra((__m128i *)curBuf);
+	//	FillExtra((u128 *)curBuf);
 	memcpy(result2, curBuf, 64);
 };
 
 
 
 
-extern "C" void Verus2hash(unsigned char *hash, unsigned char *curBuf, unsigned char *nonce,
-	__m128i * __restrict data_key, uint8_t *gpu_init, uint32_t * __restrict fixrand, uint32_t * __restrict fixrandex, __m128i *g_prand,
-	__m128i *g_prandex, int version)
+extern "C" void inline Verus2hash(unsigned char *hash, unsigned char *curBuf, unsigned char *nonce,
+	u128  * __restrict data_key, uint8_t *gpu_init, uint32_t *fixrand, uint32_t *fixrandex, u128 *g_prand,
+	u128 *g_prandex, int version)
 {
-	uint64_t mask = VERUS_KEY_SIZE128; //552
-	if (!gpu_init[0]) {
-		GenNewCLKey(curBuf, data_key);  //data_key a global static 2D array data_key[16][8832];
-		gpu_init[0] = 1;
-
-	}
-	memcpy(curBuf + 47, curBuf, 16);
-	memcpy(curBuf + 63, curBuf, 1);
-	//	FillExtra((__m128i *)curBuf);
-
+	//uint64_t mask = VERUS_KEY_SIZE128; //552
+	static const __m128i shuf1 = _mm_setr_epi8(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0);
+	const __m128i fill1 = _mm_shuffle_epi8(_mm_load_si128((u128 *)curBuf), shuf1);
+	static const __m128i shuf2 = _mm_setr_epi8(1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7, 0);
+	unsigned char ch = curBuf[0];
+	_mm_store_si128((u128 *)(&curBuf[32 + 16]), fill1);
+	curBuf[32 + 15] = ch;
+	//	FillExtra((u128 *)curBuf);
 	uint64_t intermediate;
 	memcpy(curBuf + 32, nonce, 15);  //copy the 15bytes nonce
 
-    if (version >= 9)  // SOLUTION_VERUSHHASH_V2_3
-        intermediate = verusclhash_port2_3(data_key, curBuf, 511, fixrand, fixrandex, g_prand, g_prandex);
-    else
-        intermediate = verusclhash_port2_2(data_key, curBuf, 511, fixrand, fixrandex, g_prand, g_prandex);
-	//FillExtra
-	memcpy(curBuf + 47, &intermediate, 8);
-	memcpy(curBuf + 55, &intermediate, 8);
-	memcpy(curBuf + 63, &intermediate, 1);
+	if (version >= 9)  // SOLUTION_VERUSHHASH_V2_3
+		intermediate = verusclhashv2_3(data_key, curBuf, 511, fixrand, fixrandex, g_prand, g_prandex);
+	else
+		intermediate = verusclhashv2_2(data_key, curBuf, 511, fixrand, fixrandex, g_prand, g_prandex);
+		//FillExtra
+	__m128i fill2 = _mm_shuffle_epi8(_mm_loadl_epi64((u128 *)&intermediate), shuf2);
+	_mm_store_si128((u128 *)(&curBuf[32 + 16]), fill2);
+	curBuf[32 + 15] = *((unsigned char *)&intermediate);
 	intermediate &= 511;
-  haraka512_keyed(hash, curBuf, data_key + intermediate);
+	haraka512_keyed(hash, curBuf, data_key + intermediate);
 	FixKey(fixrand, fixrandex, data_key, g_prand, g_prandex);
 }
-#ifdef _WIN32
 
-#define posix_memalign(p, a, s) (((*(p)) = _aligned_malloc((s), (a))), *(p) ?0 :errno)
-#endif
 
 extern "C" int scanhash_verus(int thr_id, struct work *work, uint32_t max_nonce, unsigned long *hashes_done)
 {
-	uint32_t _ALIGN(16) endiandata[35];
+
 	uint32_t *pdata = work->data;
 	uint32_t *ptarget = work->target;
-
 	uint8_t blockhash_half[64] = { 0 };
 	uint8_t gpuinit = 0;
-	struct timeval tv_start, tv_end, diff;
-	double secs, solps;
+	struct timeval tv_start, tv_end;
+	u128 *data_key =  (u128*)malloc(VERUS_KEY_SIZE + 1024);
+	u128 *data_key_prand = data_key + VERUS_KEY_SIZE128 ;
+	u128 *data_key_prandex = data_key + VERUS_KEY_SIZE128 + 32;
 
-	__m128i *data_key =  (__m128i *)malloc(VERUS_KEY_SIZE + 1024);
-	__m128i *data_key_prand = data_key + VERUS_KEY_SIZE128 ;
-	__m128i *data_key_prandex = data_key + VERUS_KEY_SIZE128 + 32;
-	__m128i data_key_master[VERUS_KEY_SIZE128] = { 0 };
 	uint32_t nonce_buf = 0;
 	uint32_t fixrand[32];
 	uint32_t fixrandex[32];
@@ -247,11 +229,12 @@ extern "C" int scanhash_verus(int thr_id, struct work *work, uint32_t max_nonce,
 
         // clear non-canonical data from header/solution before hashing; required for merged mining 
 		memset(full_data + 4, 0, 96);                        // hashPrevBlock, hashMerkleRoot, hashFinalSaplingRoot
-        	memset(full_data + 4 + 32 + 32 + 32 + 4, 0, 4);      // nBits
-        	memset(full_data + 4 + 32 + 32 + 32 + 4 + 4, 0, 32); // nNonce
-        	memset(sol_data + 3 + 8, 0, 64);                     // hashPrevMMRRoot, hashBlockMMRRoot
-		memcpy(nonceSpace, &pdata[EQNONCE_OFFSET - 3], 7 );		
-		memcpy(nonceSpace + 7, &pdata[EQNONCE_OFFSET + 2], 4 );
+        memset(full_data + 4 + 32 + 32 + 32 + 4, 0, 4);      // nBits
+        memset(full_data + 4 + 32 + 32 + 32 + 4 + 4, 0, 32); // nNonce
+        memset(sol_data + 3 + 8, 0, 64);                     // hashPrevMMRRoot, hashBlockMMRRoot
+		memcpy(nonceSpace, &pdata[EQNONCE_OFFSET - 3], 7 );			// transfer the nonce values that would be in the header to
+//		memcpy(nonceSpace + 4, &pdata[EQNONCE_OFFSET + 1], 3 );		// the 15 bytes available
+		memcpy(nonceSpace + 7, &pdata[EQNONCE_OFFSET + 2], 4 );	
 	}
 
 	uint32_t  vhash[8] = { 0 };
