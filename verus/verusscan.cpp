@@ -198,9 +198,9 @@ extern "C" void Verus2hash(unsigned char *hash, unsigned char *curBuf, unsigned 
 	memcpy(curBuf + 32, nonce, 15);  //copy the 15bytes nonce
 
     if (version >= 9)  // SOLUTION_VERUSHHASH_V2_3
-        intermediate = verusclhash_port2_3(data_key, curBuf, 511, fixrand, fixrandex, g_prand, g_prandex);
+        intermediate = verusclhash_port2_2(data_key, curBuf, 511, (uint16_t*)fixrand, (uint16_t*)fixrandex, g_prand, g_prandex);
     else
-        intermediate = verusclhash_port2_2(data_key, curBuf, 511, fixrand, fixrandex, g_prand, g_prandex);
+        intermediate = verusclhash_port2_2(data_key, curBuf, 511, (uint16_t*)fixrand, (uint16_t*)fixrandex, g_prand, g_prandex);
 	//FillExtra
 	memcpy(curBuf + 47, &intermediate, 8);
 	memcpy(curBuf + 55, &intermediate, 8);
