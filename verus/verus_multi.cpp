@@ -10,11 +10,7 @@
 
 #if VERUS_MULTI_AVAILABLE
 
-#if defined(__aarch64__)
-#include "SSE2NEON.h"
-#else
 #include <immintrin.h>
-#endif
 #include <stdlib.h>
 #include <string.h>
 
